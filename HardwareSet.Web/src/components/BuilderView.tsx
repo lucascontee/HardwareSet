@@ -9,6 +9,7 @@ import {
   HardDrive,
   Info,
   Layers,
+  MessageSquare,
   Monitor,
   Plus,
   RotateCcw,
@@ -42,6 +43,8 @@ interface BuilderViewProps {
   onRemovePart: (category: HardwareCategory) => void;
   onClearBuild: () => void;
   onSubmitOrder: (options: SubmitOrderOptions) => Promise<OrderDto>;
+  onSendBuildToAssistant: () => void;
+  isAssistantBusy: boolean;
   onLoadPrebuilt: (setup: PrebuiltSetup) => void;
   onOpenCreateItem: () => void;
   onBackToFeed: () => void;
@@ -77,6 +80,8 @@ export function BuilderView({
   onRemovePart,
   onClearBuild,
   onSubmitOrder,
+  onSendBuildToAssistant,
+  isAssistantBusy,
   onLoadPrebuilt,
   onOpenCreateItem,
   onBackToFeed,
@@ -783,6 +788,20 @@ export function BuilderView({
 
               <button
                 type="button"
+                disabled={filledCount === 0 || isAssistantBusy}
+                onClick={onSendBuildToAssistant}
+                className="btn btn--secondary w-full mb-3 !whitespace-normal !py-2.5 !px-4 !text-[14px] !leading-snug text-center"
+              >
+                <MessageSquare size={16} className="shrink-0" aria-hidden="true" />
+                <span>
+                  {isAssistantBusy
+                    ? 'Analisando setup com o assistente...'
+                    : 'Enviar configurações do PC ao assistente'}
+                </span>
+              </button>
+
+              <button
+                type="button"
                 disabled={
                   filledCount === 0 ||
                   hasCompatibilityError ||
@@ -912,6 +931,23 @@ export function BuilderView({
                 </li>
               ))}
             </ul>
+
+            <button
+              type="button"
+              disabled={filledCount === 0 || isAssistantBusy}
+              onClick={() => {
+                setMobileSummaryOpen(false);
+                onSendBuildToAssistant();
+              }}
+              className="btn btn--secondary w-full mt-4 !whitespace-normal !py-2.5 !px-4 !text-[14px] !leading-snug text-center"
+            >
+              <MessageSquare size={16} className="shrink-0" aria-hidden="true" />
+              <span>
+                {isAssistantBusy
+                  ? 'Analisando setup com o assistente...'
+                  : 'Enviar configurações do PC ao assistente'}
+              </span>
+            </button>
           </div>
         )}
       </div>
