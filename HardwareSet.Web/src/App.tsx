@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   BuildSelection,
+  ChatMessage,
   CompatibilityReport,
   CreateProductInput,
   HardwareCategory,
@@ -26,13 +27,28 @@ import {
   createOrderFromSelection,
   type SubmitOrderOptions,
 } from './services/orderApi';
+import {
+  formatBuildForAssistant,
+  sendMessageToChatAgent,
+} from './services/chatAgentApi';
 import { Navbar, type ActiveView } from './components/Navbar';
 import { FeedView } from './components/FeedView';
 import { BuilderView } from './components/BuilderView';
 import { CreateItemView } from './components/CreateItemView';
 import { Footer } from './components/Footer';
+import { FloatingChatWidget } from './components/FloatingChatWidget';
 
 const BUILD_SESSION_STORAGE_KEY = 'hardwareset_build_session_id';
+
+function createWelcomeMessage(): ChatMessage {
+  return {
+    id: 'welcome-message',
+    role: 'assistant',
+    content:
+      'Olá! Sou o assistente da HardwareSet\nPosso tirar dúvidas sobre devolução, garantia, brinde ou estimar o FPS do seu setup',
+    timestamp: new Date().toISOString(),
+  };
+}
 
 export function App() {
   const [activeView, setActiveView] = useState<ActiveView>('feed');
@@ -47,6 +63,12 @@ export function App() {
   const [compatibility, setCompatibility] =
     useState<CompatibilityReport | null>(null);
   const [isValidating, setIsValidating] = useState<boolean>(false);
+  const [isChatOpen, setIsChatOpen] = useState<boolean>(false);
+  const [chatMessages, setChatMessages] = useState<ChatMessage[]>(() => [
+    createWelcomeMessage(),
+  ]);
+  const [isChatLoading, setIsChatLoading] = useState<boolean>(false);
+  const isSendingChatRef = useRef(false);
   const hasRestoredSessionRef = useRef(false);
 
   const loadCatalog = useCallback(async () => {
@@ -310,6 +332,80 @@ export function App() {
     return created;
   };
 
+  const hasSelectedParts = useMemo(
+    () => Object.values(selection).some(Boolean),
+    [selection]
+  );
+
+  const handleSendChatMessage = useCallback(
+    async (
+      userDisplayText: string,
+      agentPrompt?: string,
+      isBuildReview = false
+    ) => {
+      const trimmedDisplay = userDisplayText.trim();
+      const promptToSend = (agentPrompt ?? trimmedDisplay).trim();
+      if (!trimmedDisplay || !promptToSend || isSendingChatRef.current) {
+        return;
+      }
+
+      isSendingChatRef.current = true;
+      setIsChatLoading(true);
+
+      const userMessage: ChatMessage = {
+        id: `user-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        role: 'user',
+        content: trimmedDisplay,
+        timestamp: new Date().toISOString(),
+        isBuildReview,
+      };
+
+      setChatMessages((prev) => [...prev, userMessage]);
+
+      try {
+        const answer = await sendMessageToChatAgent(promptToSend);
+        const assistantMessage: ChatMessage = {
+          id: `assistant-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          role: 'assistant',
+          content: answer,
+          timestamp: new Date().toISOString(),
+        };
+        setChatMessages((prev) => [...prev, assistantMessage]);
+      } catch (err) {
+        const errorText =
+          err instanceof Error
+            ? err.message
+            : 'Não foi possível conectar ao assistente no momento.';
+        const errorMessage: ChatMessage = {
+          id: `assistant-err-${Date.now()}`,
+          role: 'assistant',
+          content: errorText,
+          timestamp: new Date().toISOString(),
+          isError: true,
+        };
+        setChatMessages((prev) => [...prev, errorMessage]);
+      } finally {
+        isSendingChatRef.current = false;
+        setIsChatLoading(false);
+      }
+    },
+    []
+  );
+
+  const handleSendBuildToAssistant = useCallback(() => {
+    const { displayMessage, prompt } = formatBuildForAssistant(
+      selection,
+      compatibility
+    );
+    setIsChatOpen(true);
+    void handleSendChatMessage(displayMessage, prompt, true);
+  }, [selection, compatibility, handleSendChatMessage]);
+
+  const handleClearChatMessages = useCallback(() => {
+    if (isSendingChatRef.current) return;
+    setChatMessages([createWelcomeMessage()]);
+  }, []);
+
   return (
     <div className="min-h-screen flex flex-col bg-[var(--g-main)] text-[var(--ink)]">
       <Navbar
@@ -343,6 +439,8 @@ export function App() {
             onRemovePart={handleRemovePart}
             onClearBuild={handleClearBuild}
             onSubmitOrder={handleSubmitOrder}
+            onSendBuildToAssistant={handleSendBuildToAssistant}
+            isAssistantBusy={isChatLoading}
             onLoadPrebuilt={handleLoadPrebuiltSetup}
             onOpenCreateItem={() => handleNavigate('create')}
             onBackToFeed={() => handleNavigate('feed', 'top')}
@@ -358,6 +456,21 @@ export function App() {
       </main>
 
       <Footer onNavigate={handleNavigate} />
+
+      <FloatingChatWidget
+        isOpen={isChatOpen}
+        onOpen={() => setIsChatOpen(true)}
+        onClose={() => setIsChatOpen(false)}
+        messages={chatMessages}
+        isLoading={isChatLoading}
+        onSendMessage={(text) => {
+          void handleSendChatMessage(text);
+        }}
+        onClearMessages={handleClearChatMessages}
+        onSendCurrentBuild={handleSendBuildToAssistant}
+        hasSelectedParts={hasSelectedParts}
+        elevateOnMobile={activeView === 'builder'}
+      />
     </div>
   );
 }

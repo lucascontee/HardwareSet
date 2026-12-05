@@ -148,3 +148,12 @@ export interface OrderDto {
   updatedAt: string;
   items: OrderItemDto[];
 }
+
+export interface ChatMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  timestamp: string;
+  isError?: boolean;
+  isBuildReview?: boolean;
+}
